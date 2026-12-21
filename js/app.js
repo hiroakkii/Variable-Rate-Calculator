@@ -542,7 +542,7 @@
   }
 
   // ---------- イベント ----------
-  function init() {
+  function init(data) {
     renderRateTable();
     renderPreTable();
     bindEditTable('rateTable', () => state.rateChanges, renderRateTable);
@@ -601,8 +601,40 @@
       clearTimeout(rt);
       rt = setTimeout(() => state.result && renderChart(state.result), 150);
     });
+    restore(data);
     update();
+    window.claude?.hot?.snapshot?.(snapshot);
   }
 
-  init();
+  // ---------- 入力内容の保持（再読み込み後に復元） ----------
+  const FIELD_IDS = ['principal', 'years', 'start', 'method', 'initialRate', 'applyRules',
+    'genStart', 'genEvery', 'genStep', 'genMax', 'cpYear', 'cpMonth', 'cpTarget'];
+  function snapshot() {
+    const fields = {};
+    for (const id of FIELD_IDS) {
+      const e = $(id);
+      fields[id] = e.type === 'checkbox' ? e.checked : e.value;
+    }
+    return { fields, rateType: rateType(), rateChanges: state.rateChanges, prepayments: state.prepayments, view: state.view };
+  }
+  function restore(data) {
+    const d = data || window.claude?.hot?.data;
+    if (!d || !d.fields) return;
+    for (const id of FIELD_IDS) {
+      const e = $(id);
+      if (!e || !(id in d.fields)) continue;
+      if (e.type === 'checkbox') e.checked = !!d.fields[id];
+      else e.value = d.fields[id];
+    }
+    const radio = document.querySelector(`input[name="rateType"][value="${d.rateType}"]`);
+    if (radio) radio.checked = true;
+    if (Array.isArray(d.rateChanges)) state.rateChanges = d.rateChanges;
+    if (Array.isArray(d.prepayments)) state.prepayments = d.prepayments;
+    renderRateTable();
+    renderPreTable();
+  }
+
+  const hot = window.claude?.hot;
+  if (hot?.ready) hot.ready(init);
+  else init();
 })();
