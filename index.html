@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>住宅ローン金利シミュレーター</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="site-header">
+    <h1>住宅ローン金利シミュレーター</h1>
+    <p class="lead">変動金利の5年ルール・125%ルール、未払利息、繰上返済に対応</p>
+  </header>
+
+  <main class="layout">
+    <!-- 入力 -->
+    <section class="panel inputs" aria-labelledby="inputs-title">
+      <h2 id="inputs-title">借入条件</h2>
+      <form id="form" autocomplete="off">
+        <div class="grid2">
+          <label>借入額
+            <span class="unit-input"><input type="number" id="principal" min="1" step="10" value="4000"><span>万円</span></span>
+          </label>
+          <label>返済期間
+            <span class="unit-input"><input type="number" id="years" min="1" max="50" step="1" value="35"><span>年</span></span>
+          </label>
+          <label>返済開始年月
+            <input type="month" id="start" value="2027-01">
+          </label>
+          <label>返済方式
+            <select id="method">
+              <option value="annuity">元利均等返済</option>
+              <option value="equalPrincipal">元金均等返済</option>
+            </select>
+          </label>
+        </div>
+
+        <fieldset class="segmented" aria-label="金利タイプ">
+          <label><input type="radio" name="rateType" value="variable" checked> 変動金利</label>
+          <label><input type="radio" name="rateType" value="fixed"> 固定金利</label>
+        </fieldset>
+
+        <label>当初金利（年利）
+          <span class="unit-input"><input type="number" id="initialRate" min="0" max="20" step="0.001" value="0.5"><span>%</span></span>
+        </label>
+
+        <div id="variableOnly">
+          <label class="check">
+            <input type="checkbox" id="applyRules" checked>
+            5年ルール・125%ルールを適用する
+          </label>
+          <p class="hint" id="rulesHint">元利均等返済のみ適用されます。</p>
+
+          <h3>金利の変動シナリオ</h3>
+          <p class="hint">借入から何年何ヶ月後に、金利がいくつになるかを入力します（その月の返済から適用）。</p>
+          <table class="edit-table" id="rateTable">
+            <thead><tr><th>経過年</th><th>ヶ月</th><th>金利(%)</th><th></th></tr></thead>
+            <tbody></tbody>
+          </table>
+          <button type="button" class="btn ghost" id="addRate">＋ 金利変更を追加</button>
+
+          <details class="generator">
+            <summary>シナリオを自動作成</summary>
+            <div class="gen-row">
+              <span class="unit-input"><input type="number" id="genStart" min="0" value="5"><span>年後から</span></span>
+              <span class="unit-input"><input type="number" id="genEvery" min="1" value="1"><span>年ごとに</span></span>
+              <span class="unit-input"><input type="number" id="genStep" step="0.05" value="0.25"><span>% 上昇</span></span>
+              <span class="unit-input"><input type="number" id="genMax" step="0.05" value="2.5"><span>% まで</span></span>
+            </div>
+            <button type="button" class="btn ghost" id="genApply">このシナリオで置き換える</button>
+          </details>
+        </div>
+
+        <h3>繰上返済（返済額軽減型）</h3>
+        <p class="hint">その月の返済の直前に繰り上げて返済したものとして計算します。下の「当初の返済額を維持するには」から追加もできます。</p>
+        <table class="edit-table" id="preTable">
+          <thead><tr><th>経過年</th><th>ヶ月</th><th>金額(万円)</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <button type="button" class="btn ghost" id="addPre">＋ 繰上返済を追加</button>
+      </form>
+    </section>
+
+    <!-- 結果 -->
+    <section class="results" aria-live="polite">
+      <div class="panel">
+        <h2>試算結果</h2>
+        <div class="tiles" id="tiles"></div>
+        <div id="warnings"></div>
+      </div>
+
+      <div class="panel">
+        <h2>毎月の返済額と内訳の推移</h2>
+        <div class="legend" id="legend"></div>
+        <div class="chart" id="chart"></div>
+      </div>
+
+      <div class="panel">
+        <h2>金利が変わったときの返済の中身</h2>
+        <p class="hint">金利変更の前月と変更月で、毎月返済額のうち利息と元本がどう入れ替わるかを示します。</p>
+        <div class="table-wrap" id="rateImpact"></div>
+      </div>
+
+      <div class="panel">
+        <h2>毎月返済額が変わるタイミング</h2>
+        <p class="hint">変わった月の返済額の内訳（利息・元本）もあわせて表示します。</p>
+        <div class="table-wrap" id="changes"></div>
+      </div>
+
+      <div class="panel">
+        <h2>当初の返済額を維持するには（繰上返済の必要額）</h2>
+        <div id="plan"></div>
+        <div class="custom-pre">
+          <h3>時期を指定して計算</h3>
+          <div class="gen-row">
+            <span class="unit-input"><input type="number" id="cpYear" min="0" value="5"><span>年</span></span>
+            <span class="unit-input"><input type="number" id="cpMonth" min="0" max="11" value="0"><span>ヶ月後に繰上返済</span></span>
+            <span class="unit-input"><input type="number" id="cpTarget" min="0" step="1"><span>円 以下にしたい</span></span>
+            <button type="button" class="btn" id="cpCalc">計算する</button>
+          </div>
+          <p class="hint">目標の返済額が空欄のときは、借入当初の毎月返済額を目標にします。</p>
+          <div id="cpResult"></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>返済予定表</h2>
+        <div class="tabs" role="tablist">
+          <button type="button" role="tab" class="tab active" data-view="year" aria-selected="true">年ごと</button>
+          <button type="button" role="tab" class="tab" data-view="month" aria-selected="false">月ごと</button>
+        </div>
+        <div class="table-wrap tall" id="schedule"></div>
+      </div>
+
+      <div class="panel notes">
+        <h2>計算の前提</h2>
+        <ul>
+          <li><b>5年ルール</b>：変動金利（元利均等）では、金利が変わっても毎月返済額は5年間（60回）据え置き、61回目・121回目…の返済から見直されます。据え置き期間中は利息と元本の割合だけが変わります。</li>
+          <li><b>125%ルール</b>：見直し後の毎月返済額は、それまでの返済額の1.25倍が上限です。</li>
+          <li><b>未払利息</b>：利息が毎月返済額を上回ると、払いきれない利息は未払利息として繰り越されます（利息には利息がつきません）。返済は「その月の利息 → 未払利息 → 元本」の順に充当し、最終回に残った元本と未払利息を一括で清算します。</li>
+          <li>ルールを適用しない場合は、金利が変わった月から返済額を計算し直します。元金均等返済は毎月の元金が一定で、金利変更が利息部分に即時反映されます。</li>
+          <li>繰上返済は返済額軽減型（期間はそのまま）として、未払利息 → 元本の順に充当し、その月の返済額を計算し直します。</li>
+          <li>利息は円未満切り捨て、毎月返済額は円未満四捨五入。実際の返済額や見直し時期（4月・10月の金利見直しなど）は金融機関によって異なるため、目安としてご利用ください。</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <div class="tooltip" id="tooltip" role="status" hidden></div>
+
+  <script src="js/loan.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
