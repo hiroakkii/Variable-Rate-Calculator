@@ -195,3 +195,15 @@ table.data .sub { display: block; color: var(--text-secondary); font-size: 0.75r
 
 .notes ul { margin: 0; padding-left: 1.2em; font-size: 0.88rem; }
 .notes li { margin-bottom: 6px; }
+
+.edit-table select { margin: 0; padding: 5px 4px; font-size: 0.85rem; }
+table.data.compare th:first-child { color: var(--text-secondary); font-weight: normal; }
+table.data.compare tbody th { position: static; }
+table.data .best { background: var(--surface-2); }
+.bars { margin: 8px 0 12px; max-width: 640px; }
+.bar-row { display: grid; grid-template-columns: 7.5em minmax(0, 1fr) auto; gap: 10px; align-items: center; margin: 4px 0; font-size: 0.85rem; }
+.bar-track { display: block; height: 14px; }
+.bar { display: block; height: 100%; background: var(--series-1); border-radius: 0 4px 4px 0; }
+.bar-val { font-variant-numeric: tabular-nums; min-width: 8em; text-align: right; }
+.edit-table td:has(select) { width: 6.2em; }
+.edit-table td:nth-child(2) { width: 4.2em; }

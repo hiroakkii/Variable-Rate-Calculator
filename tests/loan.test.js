@@ -86,3 +86,37 @@ test('125%上限で抑えられた後は、金利が同じでも次の見直し�
   assert.deepEqual(months.slice(0, 2), [61, 121]);
   assert.equal(r.paymentChanges[1].after, Math.min(Math.floor(r.paymentChanges[0].after * 1.25), r.paymentChanges[1].uncapped));
 });
+
+test('期間短縮型: 返済額は変わらず、完済が早まる', () => {
+  const r = L.simulate({ ...base, rateChanges: [], prepayments: [{ month: 61, amount: 5000000, type: 'shorten' }] });
+  const last = r.rows.at(-1);
+  assert.ok(last.month < 420);
+  assert.equal(last.balance, 0);
+  for (const row of r.rows.slice(0, -1)) assert.equal(row.scheduled, 103834);
+  assert.equal(r.paymentChanges.length, 0);
+});
+
+test('期間短縮型は軽減型より利息の軽減が大きい', () => {
+  const params = { ...base, rateChanges: [{ month: 25, rate: 1.5 }] };
+  const c = L.comparePrepayment(params, 61, 3000000);
+  assert.ok(c.shorten.interestSaved > c.reduce.interestSaved);
+  assert.ok(c.shorten.monthsShortened > 0);
+  assert.equal(c.reduce.monthsShortened, 0);
+  assert.ok(c.reduce.paymentAfter < c.base.result.rows[60].scheduled);
+});
+
+test('期間短縮後も5年ルールの見直しは短縮後の残り期間で計算される', () => {
+  const r = L.simulate({ ...base, rateChanges: [{ month: 100, rate: 2.0 }], prepayments: [{ month: 61, amount: 5000000, type: 'shorten' }] });
+  const last = r.rows.at(-1);
+  assert.equal(last.balance, 0);
+  assert.equal(last.unpaid, 0);
+  assert.ok(last.month < 420);
+  assert.equal(r.paymentChanges[0].month, 121);
+});
+
+test('元金均等の期間短縮型', () => {
+  const r = L.simulate({ ...base, method: 'equalPrincipal', prepayments: [{ month: 13, amount: 2000000, type: 'shorten' }] });
+  assert.equal(r.rows[12].principal, r.rows[0].principal);
+  assert.ok(r.rows.at(-1).month < 420);
+  assert.equal(r.rows.at(-1).balance, 0);
+});

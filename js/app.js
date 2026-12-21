@@ -46,6 +46,12 @@
     if (y === 0) return `${m}ヶ月後`;
     return m ? `${y}年${m}ヶ月後` : `${y}年後`;
   }
+  /** 月数を「○年○ヶ月」に */
+  function span(months) {
+    const y = Math.floor(months / 12);
+    const m = months % 12;
+    return y ? (m ? `${y}年${m}ヶ月` : `${y}年`) : `${m}ヶ月`;
+  }
   const whenCell = (k) => `第${k}回<span class="sub">${dateOf(k)}（${elapsedOf(k)}）</span>`;
 
   // ---------- 入力 ----------
@@ -71,14 +77,18 @@
         : [],
       prepayments: state.prepayments
         .filter((x) => x.amount > 0)
-        .map((x) => ({ month: (x.y || 0) * 12 + (x.m || 0) + 1, amount: Math.round(x.amount * 10000) })),
+        .map((x) => ({
+          month: (x.y || 0) * 12 + (x.m || 0) + 1,
+          amount: Math.round(x.amount * 10000),
+          type: x.type === 'shorten' ? 'shorten' : 'reduce',
+        })),
     };
   }
 
   function renderEditTable(tbodyId, list, fields, emptyText) {
     const tb = $(tbodyId).querySelector('tbody');
     if (!list.length) {
-      tb.innerHTML = `<tr class="empty"><td colspan="4">${emptyText}</td></tr>`;
+      tb.innerHTML = `<tr class="empty"><td colspan="${fields.length + 1}">${emptyText}</td></tr>`;
       return;
     }
     tb.innerHTML = list
@@ -87,7 +97,11 @@
           `<tr>${fields
             .map(
               (f) =>
-                `<td><input type="number" aria-label="${f.label}" data-i="${i}" data-k="${f.key}" min="${f.min ?? 0}" ${f.max != null ? `max="${f.max}"` : ''} step="${f.step}" value="${row[f.key]}"></td>`
+                f.options
+                  ? `<td><select aria-label="${f.label}" data-i="${i}" data-k="${f.key}">${f.options
+                      .map(([v, t]) => `<option value="${v}"${(row[f.key] || f.options[0][0]) === v ? ' selected' : ''}>${t}</option>`)
+                      .join('')}</select></td>`
+                  : `<td><input type="number" aria-label="${f.label}" data-i="${i}" data-k="${f.key}" min="${f.min ?? 0}" ${f.max != null ? `max="${f.max}"` : ''} step="${f.step}" value="${row[f.key]}"></td>`
             )
             .join('')}<td><button type="button" class="icon-btn" data-del="${i}" aria-label="削除">×</button></td></tr>`
       )
@@ -102,6 +116,7 @@
     { key: 'y', label: '経過年', step: 1 },
     { key: 'm', label: 'ヶ月', step: 1, max: 11 },
     { key: 'amount', label: '金額(万円)', step: 'any' },
+    { key: 'type', label: '方式', options: [['reduce', '軽減型'], ['shorten', '短縮型']] },
   ];
   function renderRateTable() {
     renderEditTable('rateTable', state.rateChanges, RATE_FIELDS, '金利変更なし（当初金利のまま）');
@@ -114,8 +129,12 @@
     table.addEventListener('input', (e) => {
       const t = e.target;
       if (t.dataset.i == null) return;
-      const v = parseFloat(t.value);
-      list()[t.dataset.i][t.dataset.k] = isFinite(v) ? v : 0;
+      if (t.tagName === 'SELECT') {
+        list()[t.dataset.i][t.dataset.k] = t.value;
+      } else {
+        const v = parseFloat(t.value);
+        list()[t.dataset.i][t.dataset.k] = isFinite(v) ? v : 0;
+      }
       schedule();
     });
     table.addEventListener('click', (e) => {
@@ -156,6 +175,7 @@
     renderPlan(params, result);
     renderSchedule(result);
     $('cpResult').innerHTML = '';
+    $('cmpResult').innerHTML = '';
     $('cpTarget').placeholder = String(result.initialPayment);
   }
 
@@ -182,7 +202,7 @@
       tiles.push({ label: '最終回の一括清算額', value: yen(r.finalLump), sub: '残った元本・未払利息を最終回に上乗せ' });
     }
     if (r.paidOffMonth < p.months) {
-      tiles.push({ label: '完済', value: dateOf(r.paidOffMonth), sub: `第${r.paidOffMonth}回で完済` });
+      tiles.push({ label: '完済時期', value: dateOf(r.paidOffMonth), sub: `第${r.paidOffMonth}回で完済（${span(p.months - r.paidOffMonth)}短縮）` });
     }
     $('tiles').innerHTML = tiles
       .map((t) => `<div class="tile"><div class="label">${t.label}</div><div class="value">${t.value}</div><div class="sub">${t.sub}</div></div>`)
@@ -219,7 +239,7 @@
     const p = r.params;
     // 最終回の一括清算は桁が違うため、グラフでは約定返済額で表示
     const rows = r.rows.map((x) =>
-      x.month === p.months && r.finalLump > 0 ? { ...x, _clip: true } : x
+      x === r.rows[r.rows.length - 1] && r.finalLump > 0 ? { ...x, _clip: true } : x
     );
     const W = Math.max(320, el.clientWidth || 800);
     const H = Math.round(Math.min(360, Math.max(240, W * 0.42)));
@@ -336,7 +356,13 @@
     for (const e of x.events) {
       if (e.type === 'rate') out.push(`金利 ${pct(e.from)}→${pct(e.to)}`);
       if (e.type === 'review') out.push(e.capped ? '5年見直し（125%上限）' : '5年見直し');
-      if (e.type === 'prepay') out.push(`繰上返済 ${yen(e.amount)}`);
+      if (e.type === 'prepay') {
+        out.push(
+          e.kind === 'shorten'
+            ? `繰上返済・期間短縮型 ${yen(e.amount)}（最終回 第${e.from}回→第${e.to}回）`
+            : `繰上返済・返済額軽減型 ${yen(e.amount)}`
+        );
+      }
       if (e.type === 'unpaid') out.push(`未払利息 ${yen(e.amount)}`);
       if (e.type === 'lump') out.push(`一括清算 ${yen(e.amount)}`);
     }
@@ -405,7 +431,7 @@
       })
       .join('');
     const lump = r.finalLump > 0
-      ? `<p class="hint">最終回（第${p.months}回・${dateOf(p.months)}）は、残った元本と未払利息 ${yen(r.finalLump)} を上乗せして一括清算します。</p>`
+      ? `<p class="hint">最終回（第${r.paidOffMonth}回・${dateOf(r.paidOffMonth)}）は、残った元本と未払利息 ${yen(r.finalLump)} を上乗せして一括清算します。</p>`
       : '';
     $('changes').innerHTML = `<table class="data"><thead><tr>
       <th>変わる時期</th><th>理由</th><th class="num">適用金利</th><th class="num">変更前</th><th class="num">変更後</th><th class="num">増減</th><th class="num">うち利息</th><th class="num">うち元本</th><th class="num">見直し時の残高</th>
@@ -416,7 +442,7 @@
   function addPrepayments(list) {
     for (const s of list) {
       const e = s.month - 1;
-      state.prepayments.push({ y: Math.floor(e / 12), m: e % 12, amount: s.amount / 10000 });
+      state.prepayments.push({ y: Math.floor(e / 12), m: e % 12, amount: s.amount / 10000, type: s.type || 'reduce' });
     }
     state.prepayments.sort((a, b) => a.y * 12 + a.m - (b.y * 12 + b.m));
     renderPreTable();
@@ -494,6 +520,65 @@
     });
   }
 
+  // ---------- 軽減型と短縮型の比較 ----------
+  function calcCompare() {
+    const params = state.params;
+    const out = $('cmpResult');
+    if (!params) return;
+    const k = Math.round(num('cmpYear')) * 12 + Math.round(num('cmpMonth')) + 1;
+    const amount = Math.round(num('cmpAmount') * 10000);
+    const lastMonth = state.result.rows[state.result.rows.length - 1].month;
+    if (k < 2 || k >= lastMonth) {
+      out.innerHTML = `<p class="empty-msg">時期は 0年1ヶ月後〜${span(lastMonth - 2)}後の範囲で指定してください。</p>`;
+      return;
+    }
+    if (!(amount > 0)) {
+      out.innerHTML = '<p class="empty-msg">繰上返済の金額を入力してください。</p>';
+      return;
+    }
+    const c = L.comparePrepayment(params, k, amount);
+    const cols = [
+      ['繰上返済なし', c.base],
+      ['返済額軽減型', c.reduce],
+      ['期間短縮型', c.shorten],
+    ];
+    const best = c.shorten.interestSaved >= c.reduce.interestSaved ? 2 : 1;
+    const line = (label, fn) =>
+      `<tr><th>${label}</th>${cols.map(([, v], i) => `<td class="num${i === best ? ' best' : ''}">${fn(v, i)}</td>`).join('')}</tr>`;
+    const maxSaved = Math.max(c.reduce.interestSaved, c.shorten.interestSaved, 1);
+    const bars = cols
+      .slice(1)
+      .map(
+        ([name, v]) => `<div class="bar-row"><span class="bar-label">${name}</span>
+          <span class="bar-track"><span class="bar" style="width:${Math.max(0.5, (v.interestSaved / maxSaved) * 100)}%"></span></span>
+          <span class="bar-val">${yen(v.interestSaved)}</span></div>`
+      )
+      .join('');
+    out.innerHTML = `<p class="hint">第${k}回（${dateOf(k)}）の返済の直前に ${yen(amount)} を繰上返済した場合${params.prepayments.length ? '（入力済みの繰上返済も反映）' : ''}</p>
+      <div class="bars"><div class="hint">利息の軽減額</div>${bars}</div>
+      <div class="table-wrap"><table class="data compare"><thead><tr><th></th>${cols
+        .map(([name], i) => `<th class="num${i === best ? ' best' : ''}">${name}</th>`)
+        .join('')}</tr></thead><tbody>
+        ${line('繰上げ後の毎月返済額', (v) => yen(v.paymentAfter))}
+        ${line('完済時期', (v) => `第${v.paidOffMonth}回<span class="sub">${dateOf(v.paidOffMonth)}</span>`)}
+        ${line('短縮される期間', (v, i) => (i === 0 ? '—' : v.monthsShortened > 0 ? `<b>${span(v.monthsShortened)}</b>` : 'なし'))}
+        ${line('支払利息の合計', (v) => yen(v.totalInterest))}
+        ${line('利息の軽減額', (v, i) => (i === 0 ? '—' : `<b>${yen(v.interestSaved)}</b>`))}
+        ${line('総返済額（繰上返済含む）', (v) => yen(v.totalPaid))}
+        ${line('最大の毎月返済額', (v) => yen(v.maxPayment))}
+        ${c.base.finalLump || c.reduce.finalLump || c.shorten.finalLump ? line('最終回の一括清算', (v) => (v.finalLump ? yen(v.finalLump) : '—')) : ''}
+      </tbody></table></div>
+      <div class="plan-summary">
+        <button type="button" class="btn ghost" data-apply="reduce">軽減型で繰上返済に反映</button>
+        <button type="button" class="btn ghost" data-apply="shorten">短縮型で繰上返済に反映</button>
+      </div>`;
+    out.querySelectorAll('[data-apply]').forEach((b) =>
+      b.addEventListener('click', () => {
+        addPrepayments([{ month: k, amount, type: b.dataset.apply }]);
+      })
+    );
+  }
+
   // ---------- 返済予定表 ----------
   function renderSchedule(r) {
     const el = $('schedule');
@@ -565,7 +650,7 @@
       update();
     });
     $('addPre').addEventListener('click', () => {
-      state.prepayments.push({ y: 5, m: 0, amount: 100 });
+      state.prepayments.push({ y: 5, m: 0, amount: 100, type: 'reduce' });
       renderPreTable();
       update();
     });
@@ -584,6 +669,7 @@
       update();
     });
     $('cpCalc').addEventListener('click', calcCustom);
+    $('cmpCalc').addEventListener('click', calcCompare);
 
     document.querySelectorAll('.tab').forEach((b) =>
       b.addEventListener('click', () => {
@@ -608,7 +694,8 @@
 
   // ---------- 入力内容の保持（再読み込み後に復元） ----------
   const FIELD_IDS = ['principal', 'years', 'start', 'method', 'initialRate', 'applyRules',
-    'genStart', 'genEvery', 'genStep', 'genMax', 'cpYear', 'cpMonth', 'cpTarget'];
+    'genStart', 'genEvery', 'genStep', 'genMax', 'cpYear', 'cpMonth', 'cpTarget',
+    'cmpYear', 'cmpMonth', 'cmpAmount'];
   function snapshot() {
     const fields = {};
     for (const id of FIELD_IDS) {

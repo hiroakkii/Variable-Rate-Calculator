@@ -3,7 +3,7 @@
  *  - 元利均等 / 元金均等
  *  - 変動金利の 5年ルール・125%ルール（元利均等のみ）
  *  - 未払利息の発生と最終回での一括清算
- *  - 繰上返済（返済額軽減型）と、当初返済額に戻すための必要額の算出
+ *  - 繰上返済（返済額軽減型・期間短縮型）と、当初返済額に戻すための必要額の算出
  *
  * 金額はすべて円単位。利息は円未満切り捨て、毎月返済額は円未満四捨五入。
  * ブラウザでは window.LoanCalc、Node では module.exports として使える。
@@ -80,21 +80,26 @@
     let unpaid = 0; // 未払利息
     let payment = 0; // 約定の毎月返済額（元利均等）
     let fixedPrincipal = 0; // 元金均等の毎月元金
+    let endMonth = p.months; // 最終回（期間短縮型の繰上返済で早まる）
     let prevRate = null;
     let paymentRate = null; // 現在の返済額を算出したときの金利
     let paymentCapped = false; // 現在の返済額が125%上限で抑えられているか
 
-    for (let k = 1; k <= p.months; k++) {
+    for (let k = 1; k <= endMonth; k++) {
       if (balance <= 0 && unpaid <= 0) break;
       const rate = rateAt(p, k);
       const r = rate / 100 / 12;
-      const remaining = p.months - k + 1;
       const events = [];
 
       // 繰上返済（未払利息 → 元本の順に充当）
       let prepaid = 0;
+      let prepaidPrincipal = 0;
+      let reduced = false; // 返済額軽減型があったか（返済額を再計算する）
+      let shortened = false; // 期間短縮型があったか（返済期間を短くする）
       const pre = p.prepayments.filter((x) => x.month === k);
       for (const x of pre) {
+        if (x.type === 'shorten') shortened = true;
+        else reduced = true;
         let amt = Math.round(x.amount);
         const toUnpaid = Math.min(amt, unpaid);
         unpaid -= toUnpaid;
@@ -102,12 +107,20 @@
         const toPrincipal = Math.min(amt, balance);
         balance -= toPrincipal;
         prepaid += toUnpaid + toPrincipal;
+        prepaidPrincipal += toPrincipal;
       }
-      if (prepaid > 0) events.push({ type: 'prepay', amount: prepaid });
       if (balance <= 0 && unpaid <= 0) {
-        rows.push(makeRow(k, rate, 0, 0, 0, 0, 0, 0, 0, prepaid, events, false));
+        if (prepaid > 0) events.push({ type: 'prepay', amount: prepaid, kind: shortened ? 'shorten' : 'reduce' });
+        const row = makeRow(k, rate, 0, 0, 0, 0, 0, 0, 0, prepaid, events, false);
+        row.endMonth = k;
+        rows.push(row);
         break;
       }
+      const shortenOnly = shortened && prepaid > 0 && !reduced;
+      if (prepaid > 0 && !shortenOnly) events.push({ type: 'prepay', amount: prepaid, kind: 'reduce' });
+      const remaining = endMonth - k + 1;
+      // 期間短縮型では、返済額は繰上返済しなかった場合と同じ額で決める
+      const calcBalance = shortenOnly ? balance + prepaidPrincipal : balance;
 
       const rateChanged = prevRate !== null && rate !== prevRate;
       if (rateChanged) events.push({ type: 'rate', from: prevRate, to: rate });
@@ -122,8 +135,8 @@
           // 見直し時に金利が前回算出時と同じなら返済額は据え置き
           const needsReview =
             isReview && (rate !== paymentRate || paymentCapped || unpaid > 0);
-          if (needsReview || prepaid > 0) {
-            let calc = annuityPayment(balance, r, remaining);
+          if (needsReview || reduced) {
+            let calc = annuityPayment(calcBalance, r, remaining);
             // 端数処理による1円程度の差では返済額を変えない
             if (needsReview && Math.abs(calc - payment) <= 1) calc = payment;
             // 125%ルール: 直前の返済額の1.25倍が上限
@@ -138,12 +151,27 @@
             paymentRate = rate;
             paymentCapped = capped;
           }
-        } else if (rateChanged || prepaid > 0) {
-          payment = annuityPayment(balance, r, remaining);
+        } else if (rateChanged || reduced) {
+          payment = annuityPayment(calcBalance, r, remaining);
           paymentRate = rate;
         }
       } else {
-        if (k === 1 || prepaid > 0) fixedPrincipal = Math.round(balance / remaining);
+        if (k === 1 || reduced) fixedPrincipal = Math.round(balance / remaining);
+      }
+
+      // 期間短縮型：返済額はそのままで、払い終えるまでの回数を短くする
+      if (shortenOnly) {
+        const before = endMonth;
+        let n = remaining;
+        if (p.method === 'annuity') {
+          for (let i = 1; i <= remaining; i++) {
+            if (annuityPayment(balance, r, i) <= payment) { n = i; break; }
+          }
+        } else if (fixedPrincipal > 0) {
+          n = Math.min(remaining, Math.ceil(balance / fixedPrincipal));
+        }
+        endMonth = k + n - 1;
+        events.push({ type: 'prepay', amount: prepaid, kind: 'shorten', from: before, to: endMonth });
       }
 
       const interest = Math.floor(balance * r);
@@ -152,7 +180,7 @@
       else scheduled = Math.min(fixedPrincipal, balance) + interest;
 
       // 最終回は残元本と未払利息を一括清算
-      const isLast = k === p.months;
+      const isLast = k === endMonth;
       let pay = isLast ? balance + interest + unpaid : scheduled;
 
       let rest = pay;
@@ -177,6 +205,7 @@
         principalPaid, balance, prepaid, events, capped
       );
       row.unpaid = unpaid;
+      row.endMonth = endMonth;
       rows.push(row);
       prevRate = rate;
     }
@@ -197,6 +226,7 @@
       principal: principalPaid,
       balance,
       unpaid: 0,
+      endMonth: k,
       prepaid,
       capped,
       events,
@@ -213,7 +243,7 @@
       totalPaid += row.payment;
       totalInterest += row.interestPaid + row.unpaidPaid;
       totalPrepaid += row.prepaid;
-      if (row.month < p.months) maxPayment = Math.max(maxPayment, row.scheduled);
+      if (row !== rows[rows.length - 1]) maxPayment = Math.max(maxPayment, row.scheduled);
       maxUnpaid = Math.max(maxUnpaid, row.unpaid);
     }
     const last = rows[rows.length - 1];
@@ -241,12 +271,12 @@
     for (let i = 1; i < rows.length; i++) {
       const prev = rows[i - 1];
       const row = rows[i];
-      if (row.month === p.months) break; // 最終回の清算は別表示
+      if (i === rows.length - 1) break; // 最終回の清算は別表示
       if (p.method !== 'annuity') continue;
       if (row.scheduled !== prev.scheduled) {
         const review = row.events.find((e) => e.type === 'review');
         let reason;
-        if (row.prepaid > 0) reason = '繰上返済による再計算';
+        if (row.events.some((e) => e.type === 'prepay' && e.kind === 'reduce')) reason = '繰上返済（返済額軽減型）による再計算';
         else if (review) reason = '5年ごとの返済額見直し';
         else reason = '金利変更に伴う再計算';
         list.push({
@@ -276,7 +306,7 @@
       const prev = rows[i - 1];
       let changeRow = null;
       for (let j = i; j < rows.length; j++) {
-        if (rows[j].month === p.months) break;
+        if (j === rows.length - 1) break;
         if (rows[j].scheduled !== rows[j - 1].scheduled) {
           changeRow = rows[j];
           break;
@@ -304,7 +334,8 @@
     const unpaid = prevRow.unpaid;
     if (balance <= 0) return null;
     const r = rateAt(p, month) / 100 / 12;
-    const remaining = p.months - month + 1;
+    const remaining = prevRow.endMonth - month + 1;
+    if (remaining <= 0) return null;
 
     let target = Math.max(0, balance - presentValue(targetPayment, r, remaining));
     target = Math.ceil(target);
@@ -377,6 +408,34 @@
     };
   }
 
+  /**
+   * 同じ時期・同じ金額の繰上返済を、返済額軽減型と期間短縮型で比べる。
+   * baseParams の既存の繰上返済は維持する。
+   */
+  function comparePrepayment(baseParams, month, amount) {
+    const base = simulate(baseParams);
+    const run = (type) =>
+      simulate(Object.assign({}, baseParams, {
+        prepayments: (baseParams.prepayments || []).concat([{ month, amount, type }]),
+      }));
+    const pick = (res) => {
+      const row = res.rows.find((x) => x.month === month);
+      const last = res.rows[res.rows.length - 1];
+      return {
+        result: res,
+        paymentAfter: row ? row.scheduled : 0,
+        paidOffMonth: last ? last.month : 0,
+        totalInterest: res.totalInterest,
+        totalPaid: res.totalPaid,
+        interestSaved: base.totalInterest - res.totalInterest,
+        monthsShortened: (base.rows.length ? base.rows[base.rows.length - 1].month : 0) - (last ? last.month : 0),
+        finalLump: res.finalLump,
+        maxPayment: res.maxPayment,
+      };
+    };
+    return { base: pick(base), reduce: pick(run('reduce')), shorten: pick(run('shorten')) };
+  }
+
   /** 年ごとの集計 */
   function yearly(result) {
     const years = [];
@@ -418,6 +477,7 @@
     simulate,
     requiredPrepayment,
     planToKeepInitial,
+    comparePrepayment,
     yearly,
     stepScenario,
     rateAt,

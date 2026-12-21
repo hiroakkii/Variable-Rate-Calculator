@@ -72,10 +72,10 @@
           </details>
         </div>
 
-        <h3>繰上返済（返済額軽減型）</h3>
-        <p class="hint">その月の返済の直前に繰り上げて返済したものとして計算します。下の「当初の返済額を維持するには」から追加もできます。</p>
+        <h3>繰上返済</h3>
+        <p class="hint">その月の返済の直前に繰り上げて返済したものとして計算します。<b>軽減型</b>は期間はそのままで毎月返済額を下げ、<b>短縮型</b>は毎月返済額はそのままで完済を早めます。</p>
         <table class="edit-table" id="preTable">
-          <thead><tr><th>経過年</th><th>ヶ月</th><th>金額(万円)</th><th></th></tr></thead>
+          <thead><tr><th>経過年</th><th>ヶ月</th><th>金額(万円)</th><th>方式</th><th></th></tr></thead>
           <tbody></tbody>
         </table>
         <button type="button" class="btn ghost" id="addPre">＋ 繰上返済を追加</button>
@@ -109,7 +109,7 @@
       </div>
 
       <div class="panel">
-        <h2>当初の返済額を維持するには（繰上返済の必要額）</h2>
+        <h2>当初の返済額を維持するには（繰上返済の必要額・返済額軽減型）</h2>
         <div id="plan"></div>
         <div class="custom-pre">
           <h3>時期を指定して計算</h3>
@@ -122,6 +122,18 @@
           <p class="hint">目標の返済額が空欄のときは、借入当初の毎月返済額を目標にします。</p>
           <div id="cpResult"></div>
         </div>
+      </div>
+
+      <div class="panel">
+        <h2>繰上返済の比較（返済額軽減型と期間短縮型）</h2>
+        <p class="hint">同じ時期・同じ金額で繰上返済したとき、毎月返済額・完済時期・利息がどう変わるかを比べます。</p>
+        <div class="gen-row">
+          <span class="unit-input"><input type="number" id="cmpYear" min="0" value="5"><span>年</span></span>
+          <span class="unit-input"><input type="number" id="cmpMonth" min="0" max="11" value="0"><span>ヶ月後に</span></span>
+          <span class="unit-input"><input type="number" id="cmpAmount" min="0" step="any" value="300"><span>万円</span></span>
+          <button type="button" class="btn" id="cmpCalc">比較する</button>
+        </div>
+        <div id="cmpResult"></div>
       </div>
 
       <div class="panel">
@@ -140,7 +152,7 @@
           <li><b>125%ルール</b>：見直し後の毎月返済額は、それまでの返済額の1.25倍が上限です。</li>
           <li><b>未払利息</b>：利息が毎月返済額を上回ると、払いきれない利息は未払利息として繰り越されます（利息には利息がつきません）。返済は「その月の利息 → 未払利息 → 元本」の順に充当し、最終回に残った元本と未払利息を一括で清算します。</li>
           <li>ルールを適用しない場合は、金利が変わった月から返済額を計算し直します。元金均等返済は毎月の元金が一定で、金利変更が利息部分に即時反映されます。</li>
-          <li>繰上返済は返済額軽減型（期間はそのまま）として、未払利息 → 元本の順に充当し、その月の返済額を計算し直します。</li>
+          <li>繰上返済は未払利息 → 元本の順に充当します。<b>返済額軽減型</b>は残りの期間で毎月返済額を計算し直します。<b>期間短縮型</b>は毎月返済額を変えず、その返済額で払い終えられる回数まで期間を短くします（5年ごとの見直しは短縮後の残り期間で計算）。</li>
           <li>利息は円未満切り捨て、毎月返済額は円未満四捨五入。実際の返済額や見直し時期（4月・10月の金利見直しなど）は金融機関によって異なるため、目安としてご利用ください。</li>
         </ul>
       </div>
