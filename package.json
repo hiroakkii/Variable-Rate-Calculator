@@ -1,0 +1,9 @@
+{
+  "name": "variable-rate-calculator",
+  "version": "1.0.0",
+  "description": "住宅ローン金利シミュレーター（変動金利の5年ルール・125%ルール対応）",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/loan.test.js"
+  }
+}
